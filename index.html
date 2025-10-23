@@ -55,8 +55,8 @@
         <section class="col">
           <h2 style="margin:0 0 8px 0">単語登録</h2>
           <div class="row">
-            <div class="col"><input id="en" placeholder="English (例: elaborate)" /></div>
-            <div class="col"><input id="ja" placeholder="日本語の意味 (例: 詳述する)" /></div>
+            <div class="col"><input id="en" placeholder="English (例: Cardiology)" /></div>
+            <div class="col"><input id="ja" placeholder="日本語の意味 (例: 循環器内科)" /></div>
           </div>
           <div class="row" style="margin-top:8px">
             <div class="col"><textarea id="ex" placeholder="例文 (任意)"></textarea></div>
@@ -95,34 +95,86 @@
         <div class="list" id="list"></div>
       </section>
     </div>
-    <div class="footer">保存場所: このブラウザのローカル。別端末へ移すときは「エクスポート/インポート」を使うこと。
-    </div>
+    <div class="footer">保存場所: このブラウザのローカル。別端末へ移すときは「エクスポート/インポート」を使うこと。</div>
   </div>
 
   <script>
   // ---- データ構造と永続化 ----
-  const KEY = 'mini_vocab_v1';
+  const KEY_MAIN = 'mini_vocab_v1';
+  const LEGACY_KEYS = ['hospital_vocab_v1','unlock_vocab_v1']; // 既存データの移行用
   const now = () => Date.now();
   const days = (n)=> n*24*60*60*1000;
   // Leitner箱ごとの次回出題間隔（日）: 1,2,4,7,14
   const BOX_INTERVALS = [0,1,2,4,7,14]; // index 0は未学習
 
   /** @type {Array<{id:string,en:string,ja:string,ex?:string,dir:'en2ja'|'ja2en'|'mix', box:number, next:number, created:number, updated:number}>} */
-  let store = load();
-
-  function load(){
-    try{ const j = localStorage.getItem(KEY); if(!j) return seed(); return JSON.parse(j); }catch(e){ console.warn(e); return seed(); }
-  }
-  function save(){ localStorage.setItem(KEY, JSON.stringify(store)); renderList(); }
+  let store = loadAll();
 
   function seed(){
     const t = now();
-    return [
-      {id:uid(), en:'elaborate', ja:'詳述する/手の込んだ', ex:'She asked me to elaborate on my idea.', dir:'en2ja', box:1, next:t, created:t, updated:t},
-      {id:uid(), en:'pragmatic', ja:'実用的な/実務的な', ex:'We need a pragmatic solution.', dir:'mix', box:1, next:t, created:t, updated:t},
-      {id:uid(), en:'notion', ja:'概念/考え', ex:'The notion of time varies by culture.', dir:'ja2en', box:1, next:t, created:t, updated:t},
+    const items = [
+      {en:'Internal Medicine', ja:'内科'},
+      {en:'Surgery', ja:'外科'},
+      {en:'Orthopedic Surgery', ja:'整形外科'},
+      {en:'Psychiatry', ja:'精神科'},
+      {en:'Pediatrics', ja:'小児科'},
+      {en:'Obstetrics and Gynecology', ja:'産婦人科'},
+      {en:'Dermatology', ja:'皮膚科'},
+      {en:'Ophthalmology', ja:'眼科'},
+      {en:'Otolaryngology', ja:'耳鼻咽喉科'},
+      {en:'Urology', ja:'泌尿器科'},
+      {en:'Radiology', ja:'放射線科'},
+      {en:'Anesthesiology', ja:'麻酔科'},
+      {en:'Neurology', ja:'神経内科'},
+      {en:'Cardiovascular Surgery', ja:'心臓血管外科'},
+      {en:'Respiratory Medicine', ja:'呼吸器内科'},
+      {en:'Gastroenterology', ja:'消化器内科'},
+      {en:'Nephrology', ja:'腎臓内科'},
+      {en:'Endocrinology', ja:'内分泌内科'},
+      {en:'Hematology', ja:'血液内科'},
+      {en:'Emergency Medicine', ja:'救急科'},
+      {en:'Rehabilitation Medicine', ja:'リハビリテーション科'},
+      {en:'Pathology', ja:'病理診断科'},
+      {en:'Palliative Care', ja:'緩和ケア科'},
+      {en:'Laboratory Medicine', ja:'臨床検査科'},
+      {en:'Dentistry', ja:'歯科'}
     ];
+    return items.map(x=>({id:uid(), en:x.en, ja:x.ja, ex:'', dir:'en2ja', box:1, next:t, created:t, updated:t}));
   }
+
+  function loadRaw(key){ try{ const j = localStorage.getItem(key); return j? JSON.parse(j): null; }catch(e){ return null; } }
+  function save(){ localStorage.setItem(KEY_MAIN, JSON.stringify(store)); renderList(); }
+
+  // 既存キーからの移行 + メインのロード
+  function loadAll(){
+    // メインがあればそれを採用
+    const main = loadRaw(KEY_MAIN);
+    if(main && Array.isArray(main)) return main;
+    // レガシーがあれば統合して保存
+    let merged = [];
+    for(const k of LEGACY_KEYS){
+      const d = loadRaw(k);
+      if(Array.isArray(d)) merged = merged.concat(d);
+    }
+    if(merged.length){
+      // 重複除去（en+jaの組合せでユニーク）
+      const seen = new Set();
+      const uniq = [];
+      for(const w of merged){
+        const key = (w.en||'')+'__'+(w.ja||'');
+        if(seen.has(key)) continue;
+        seen.add(key);
+        uniq.push({ id:w.id||uid(), en:String(w.en||''), ja:String(w.ja||''), ex:String(w.ex||''), dir: ['en2ja','ja2en','mix'].includes(w.dir)? w.dir:'en2ja', box: Number(w.box)||1, next: Number(w.next)|| now(), created: Number(w.created)|| now(), updated: Number(w.updated)|| now() });
+      }
+      localStorage.setItem(KEY_MAIN, JSON.stringify(uniq));
+      return uniq;
+    }
+    // 何もなければ診療科シード
+    const s = seed();
+    localStorage.setItem(KEY_MAIN, JSON.stringify(s));
+    return s;
+  }
+
   function uid(){ return Math.random().toString(36).slice(2,9); }
 
   // ---- UI参照 ----
@@ -197,16 +249,15 @@
     const d = new Date(ts); const pad = (n)=> String(n).padStart(2,'0');
     return `${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
-  function escapeHtml(s){ return s.replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
+  function escapeHtml(s){ return s.replace(/[&<>\"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
 
   // ---- クイズロジック ----
   let quizQueue = [];
   let quizTotal = 0;
-  let current = null;
+  let currentCard = null;
 
   function pickDueWords(){
     const due = store.filter(w=> w.next <= now());
-    // 覚えていないものを優先: box昇順 + 最近更新の古い順
     due.sort((a,b)=> a.box-b.box || a.updated-b.updated);
     return due;
   }
@@ -216,7 +267,7 @@
     if(quizTotal===0){ qFront.textContent = '今は出題対象がない'; qBack.style.display='none'; qEx.style.display='none'; setProgress(0,0); return; }
     nextCard();
   }
-  function stopQuiz(){ current=null; quizQueue=[]; quizTotal=0; qFront.textContent='クイズ未開始'; qBack.style.display='none'; qEx.style.display='none'; setProgress(0,0); }
+  function stopQuiz(){ currentCard=null; quizQueue=[]; quizTotal=0; qFront.textContent='クイズ未開始'; qBack.style.display='none'; qEx.style.display='none'; setProgress(0,0); }
 
   function setProgress(done,total){
     const val = total===0?0: Math.round((done/total)*100);
@@ -227,28 +278,26 @@
   let doneCount = 0;
   function nextCard(){
     if(quizQueue.length===0){ qFront.textContent='終了'; qBack.style.display='none'; qEx.style.display='none'; setProgress(quizTotal, quizTotal); return; }
-    current = quizQueue.shift();
-    doneCount = quizTotal - quizQueue.length - 1; // いまのカードは未確定
+    currentCard = quizQueue.shift();
+    doneCount = quizTotal - quizQueue.length - 1;
     setProgress(doneCount, quizTotal);
-    const mode = current.dir==='mix' ? (Math.random()<0.5?'en2ja':'ja2en') : current.dir;
-    current._mode = mode;
-    if(mode==='en2ja'){ qFront.textContent = current.en; } else { qFront.textContent = current.ja; }
-    qBack.textContent = mode==='en2ja' ? current.ja : current.en;
-    qEx.textContent = current.ex || '';
+    const mode = currentCard.dir==='mix' ? (Math.random()<0.5?'en2ja':'ja2en') : currentCard.dir;
+    currentCard._mode = mode;
+    if(mode==='en2ja'){ qFront.textContent = currentCard.en; } else { qFront.textContent = currentCard.ja; }
+    qBack.textContent = mode==='en2ja' ? currentCard.ja : currentCard.en;
+    qEx.textContent = currentCard.ex || '';
     qBack.style.display='none'; qEx.style.display='none';
   }
 
   function reveal(){ qBack.style.display='block'; if(qEx.textContent) qEx.style.display='block'; }
   function rate(good){
-    // Leitner: 正解なら箱+1、最大5。失敗なら箱=1
-    if(!current) return;
-    if(good){ current.box = Math.min(5, (current.box||1)+1); }
-    else{ current.box = 1; }
-    const intervalDays = BOX_INTERVALS[current.box];
-    current.next = now() + days(intervalDays);
-    current.updated = now();
+    if(!currentCard) return;
+    if(good){ currentCard.box = Math.min(5, (currentCard.box||1)+1); }
+    else{ currentCard.box = 1; }
+    const intervalDays = BOX_INTERVALS[currentCard.box];
+    currentCard.next = now() + days(intervalDays);
+    currentCard.updated = now();
     save();
-    // 現在のカードを処理済みにして次へ
     setProgress(quizTotal - quizQueue.length - 1 + 1, quizTotal);
     nextCard();
   }
@@ -269,7 +318,6 @@
       try{
         const data = JSON.parse(reader.result);
         if(!Array.isArray(data)) throw new Error('配列ではない');
-        // 簡易バリデーション
         store = data.map(x=>({
           id: x.id || uid(),
           en: String(x.en||'').trim(),
@@ -288,7 +336,7 @@
     reader.readAsText(file);
   };
   resetBtn.onclick = ()=>{
-    if(confirm('本当に全消去する？')){ localStorage.removeItem(KEY); store = seed(); save(); }
+    if(confirm('本当に全消去する？')){ localStorage.removeItem(KEY_MAIN); store = seed(); save(); }
   };
 
   // ---- イベント ----
