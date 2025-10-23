@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>英単語ミニアプリ</title>
+  <style>
+    :root { --bg:#0f172a; --panel:#111827; --muted:#334155; --text:#e5e7eb; --accent:#22c55e; --warn:#f59e0b; --danger:#ef4444; }
+    html,body{height:100%;}
+    body{margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial; background:linear-gradient(180deg,#0b1023,#0f172a 30%); color:var(--text);}
+    .container{max-width:960px; margin:24px auto; padding:16px;}
+    .card{background:rgba(17,24,39,.8); backdrop-filter:saturate(140%) blur(6px); border:1px solid #1f2937; border-radius:16px; padding:16px; box-shadow:0 10px 30px rgba(0,0,0,.25);}    
+    h1{font-size:1.4rem; margin:0 0 8px 0; letter-spacing:.02em}
+    .muted{color:#94a3b8; font-size:.9rem}
+    .row{display:flex; gap:12px; flex-wrap:wrap}
+    .col{flex:1 1 260px}
+    input,textarea,select{width:100%; box-sizing:border-box; background:#0b1220; color:var(--text); border:1px solid #263141; border-radius:10px; padding:10px; font-size:1rem;}
+    textarea{min-height:68px; resize:vertical}
+    button{appearance:none; border:none; background:#1f2937; color:var(--text); padding:10px 14px; border-radius:10px; cursor:pointer; border:1px solid #2a3446;}
+    button.primary{background:var(--accent); color:#03240f; border-color:#17a34a; font-weight:700}
+    button.warn{background:var(--warn); color:#412b03; border-color:#b7791f}
+    button.ghost{background:transparent}
+    button.danger{background:var(--danger); color:#3a0606;}
+    .toolbar{display:flex; flex-wrap:wrap; gap:8px; align-items:center;}
+    .list{margin:12px 0 0 0; border-top:1px dashed #2a3446}
+    .item{display:grid; grid-template-columns: 1.2fr 1.8fr 1fr auto; gap:10px; align-items:center; padding:10px 0; border-bottom:1px dashed #233046}
+    .badge{display:inline-block; padding:2px 8px; border-radius:999px; font-size:.8rem; background:#142034; border:1px solid #253149}
+    .badge.ok{background:#0d2b1b; border-color:#1b5e37; color:#92f2b6}
+    .kbd{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; background:#0b1220; border:1px solid #253149; border-radius:6px; padding:2px 6px;}
+    .split{display:grid; grid-template-columns: 1.2fr 1fr; gap:16px}
+    .quiz{-webkit-user-select:none; user-select:none}
+    .center{display:flex; align-items:center; justify-content:center}
+    .progress{height:10px; background:#0b1220; border:1px solid #243046; border-radius:999px; overflow:hidden}
+    .progress > div{height:100%; background:linear-gradient(90deg,#22c55e,#16a34a); width:0%}
+    .hint{font-size:.9rem; color:#9aa5b1}
+    .footer{margin-top:18px; font-size:.85rem; color:#8aa0b4}
+    @media (max-width:900px){ .split{grid-template-columns:1fr} .item{grid-template-columns:1fr 1fr 1fr auto} }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>英単語ミニアプリ <span class="badge">ローカル専用・オフライン対応</span></h1>
+      <div class="muted">単語の登録→クイズ→覚えたら間隔を伸ばす「超かんたんLeitner方式」を実装。データはブラウザの<code class="kbd">localStorage</code>に保存。</div>
+      <div class="toolbar" style="margin-top:10px">
+        <button class="primary" id="startQuizBtn">クイズ開始</button>
+        <button id="stopQuizBtn" class="ghost">クイズ停止</button>
+        <button id="exportBtn">エクスポート</button>
+        <input id="importFile" type="file" accept="application/json" style="display:none"/>
+        <button id="importBtn">インポート</button>
+        <button id="resetBtn" class="danger">全消去</button>
+        <span class="hint">ショートカット: <span class="kbd">J</span>=答え表示 / <span class="kbd">K</span>=覚えた / <span class="kbd">F</span>=まだ</span>
+      </div>
+      <div class="split" style="margin-top:14px">
+        <section class="col">
+          <h2 style="margin:0 0 8px 0">単語登録</h2>
+          <div class="row">
+            <div class="col"><input id="en" placeholder="English (例: elaborate)" /></div>
+            <div class="col"><input id="ja" placeholder="日本語の意味 (例: 詳述する)" /></div>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <div class="col"><textarea id="ex" placeholder="例文 (任意)"></textarea></div>
+            <div class="col">
+              <label class="muted">出題方向</label>
+              <select id="direction">
+                <option value="en2ja">英→日</option>
+                <option value="ja2en">日→英</option>
+                <option value="mix">ミックス</option>
+              </select>
+              <button id="addBtn" style="margin-top:8px">追加</button>
+            </div>
+          </div>
+          <div class="footer">ヒント: 一覧で単語をクリックすると編集モードになる。</div>
+        </section>
+        <section class="col quiz">
+          <h2 style="margin:0 0 8px 0">クイズ</h2>
+          <div id="quizCard" class="card" style="padding:14px; background:#0b1220; border-color:#263141; min-height:150px">
+            <div id="qFront" style="font-size:1.6rem; font-weight:700; letter-spacing:.02em">クイズ未開始</div>
+            <div id="qBack" class="muted" style="margin-top:8px; display:none"></div>
+            <div id="qEx" style="margin-top:6px; color:#a5b4fc; display:none"></div>
+            <div style="display:flex; gap:8px; margin-top:12px">
+              <button id="revealBtn" class="ghost">答え表示 (J)</button>
+              <button id="gotItBtn" class="primary">覚えた (K)</button>
+              <button id="againBtn" class="warn">まだ (F)</button>
+            </div>
+          </div>
+          <div style="margin-top:10px">
+            <div class="progress"><div id="progressBar"></div></div>
+            <div class="muted" id="progressText" style="margin-top:6px">進捗: 0/0</div>
+          </div>
+        </section>
+      </div>
+      <section style="margin-top:14px">
+        <h2 style="margin:0 0 8px 0">単語一覧</h2>
+        <div class="list" id="list"></div>
+      </section>
+    </div>
+    <div class="footer">保存場所: このブラウザのローカル。別端末へ移すときは「エクスポート/インポート」を使うこと。
+    </div>
+  </div>
+
+  <script>
+  // ---- データ構造と永続化 ----
+  const KEY = 'mini_vocab_v1';
+  const now = () => Date.now();
+  const days = (n)=> n*24*60*60*1000;
+  // Leitner箱ごとの次回出題間隔（日）: 1,2,4,7,14
+  const BOX_INTERVALS = [0,1,2,4,7,14]; // index 0は未学習
+
+  /** @type {Array<{id:string,en:string,ja:string,ex?:string,dir:'en2ja'|'ja2en'|'mix', box:number, next:number, created:number, updated:number}>} */
+  let store = load();
+
+  function load(){
+    try{ const j = localStorage.getItem(KEY); if(!j) return seed(); return JSON.parse(j); }catch(e){ console.warn(e); return seed(); }
+  }
+  function save(){ localStorage.setItem(KEY, JSON.stringify(store)); renderList(); }
+
+  function seed(){
+    const t = now();
+    return [
+      {id:uid(), en:'elaborate', ja:'詳述する/手の込んだ', ex:'She asked me to elaborate on my idea.', dir:'en2ja', box:1, next:t, created:t, updated:t},
+      {id:uid(), en:'pragmatic', ja:'実用的な/実務的な', ex:'We need a pragmatic solution.', dir:'mix', box:1, next:t, created:t, updated:t},
+      {id:uid(), en:'notion', ja:'概念/考え', ex:'The notion of time varies by culture.', dir:'ja2en', box:1, next:t, created:t, updated:t},
+    ];
+  }
+  function uid(){ return Math.random().toString(36).slice(2,9); }
+
+  // ---- UI参照 ----
+  const el = (id)=> document.getElementById(id);
+  const listEl = el('list');
+  const enEl = el('en');
+  const jaEl = el('ja');
+  const exEl = el('ex');
+  const dirEl = el('direction');
+  const startBtn = el('startQuizBtn');
+  const stopBtn = el('stopQuizBtn');
+  const addBtn = el('addBtn');
+  const exportBtn = el('exportBtn');
+  const importBtn = el('importBtn');
+  const importFile = el('importFile');
+  const resetBtn = el('resetBtn');
+
+  const qFront = el('qFront');
+  const qBack = el('qBack');
+  const qEx = el('qEx');
+  const revealBtn = el('revealBtn');
+  const gotItBtn = el('gotItBtn');
+  const againBtn = el('againBtn');
+  const progressBar = el('progressBar');
+  const progressText = el('progressText');
+
+  // ---- 単語CRUD ----
+  addBtn.onclick = () => {
+    const en = enEl.value.trim();
+    const ja = jaEl.value.trim();
+    if(!en || !ja){ alert('英語と日本語は必須'); return; }
+    const item = { id:uid(), en, ja, ex: exEl.value.trim(), dir: dirEl.value, box:1, next: now(), created: now(), updated: now() };
+    store.unshift(item);
+    save();
+    enEl.value = jaEl.value = exEl.value = '';
+  };
+
+  function renderList(){
+    const rows = store.map(w => `
+      <div class="item" data-id="${w.id}">
+        <div contenteditable class="cell en">${escapeHtml(w.en)}</div>
+        <div contenteditable class="cell ja">${escapeHtml(w.ja)}</div>
+        <div>
+          <span class="badge">Box ${w.box}</span>
+          <span class="badge ${w.next <= now() ? 'ok':''}">次回: ${fmtDate(w.next)}</span>
+        </div>
+        <div style="display:flex; gap:6px; justify-content:end">
+          <button data-act="edit">保存</button>
+          <button data-act="del" class="danger">削除</button>
+        </div>
+      </div>`).join('');
+    listEl.innerHTML = rows || '<div class="muted" style="padding:12px">まだ単語がない</div>';
+    listEl.querySelectorAll('.item').forEach(itemEl => {
+      const id = itemEl.getAttribute('data-id');
+      itemEl.addEventListener('click', (e)=>{
+        const t = e.target;
+        if(!(t instanceof HTMLElement)) return;
+        if(t.dataset.act === 'del'){
+          store = store.filter(x=>x.id!==id); save(); return;
+        }
+        if(t.dataset.act === 'edit'){
+          const enTxt = itemEl.querySelector('.en').textContent.trim();
+          const jaTxt = itemEl.querySelector('.ja').textContent.trim();
+          const w = store.find(x=>x.id===id);
+          w.en = enTxt; w.ja = jaTxt; w.updated = now(); save(); return;
+        }
+      });
+    });
+  }
+
+  function fmtDate(ts){
+    const d = new Date(ts); const pad = (n)=> String(n).padStart(2,'0');
+    return `${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  function escapeHtml(s){ return s.replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
+
+  // ---- クイズロジック ----
+  let quizQueue = [];
+  let quizTotal = 0;
+  let current = null;
+
+  function pickDueWords(){
+    const due = store.filter(w=> w.next <= now());
+    // 覚えていないものを優先: box昇順 + 最近更新の古い順
+    due.sort((a,b)=> a.box-b.box || a.updated-b.updated);
+    return due;
+  }
+  function startQuiz(){
+    quizQueue = pickDueWords();
+    quizTotal = quizQueue.length;
+    if(quizTotal===0){ qFront.textContent = '今は出題対象がない'; qBack.style.display='none'; qEx.style.display='none'; setProgress(0,0); return; }
+    nextCard();
+  }
+  function stopQuiz(){ current=null; quizQueue=[]; quizTotal=0; qFront.textContent='クイズ未開始'; qBack.style.display='none'; qEx.style.display='none'; setProgress(0,0); }
+
+  function setProgress(done,total){
+    const val = total===0?0: Math.round((done/total)*100);
+    progressBar.style.width = val + '%';
+    progressText.textContent = `進捗: ${done}/${total}`;
+  }
+
+  let doneCount = 0;
+  function nextCard(){
+    if(quizQueue.length===0){ qFront.textContent='終了'; qBack.style.display='none'; qEx.style.display='none'; setProgress(quizTotal, quizTotal); return; }
+    current = quizQueue.shift();
+    doneCount = quizTotal - quizQueue.length - 1; // いまのカードは未確定
+    setProgress(doneCount, quizTotal);
+    const mode = current.dir==='mix' ? (Math.random()<0.5?'en2ja':'ja2en') : current.dir;
+    current._mode = mode;
+    if(mode==='en2ja'){ qFront.textContent = current.en; } else { qFront.textContent = current.ja; }
+    qBack.textContent = mode==='en2ja' ? current.ja : current.en;
+    qEx.textContent = current.ex || '';
+    qBack.style.display='none'; qEx.style.display='none';
+  }
+
+  function reveal(){ qBack.style.display='block'; if(qEx.textContent) qEx.style.display='block'; }
+  function rate(good){
+    // Leitner: 正解なら箱+1、最大5。失敗なら箱=1
+    if(!current) return;
+    if(good){ current.box = Math.min(5, (current.box||1)+1); }
+    else{ current.box = 1; }
+    const intervalDays = BOX_INTERVALS[current.box];
+    current.next = now() + days(intervalDays);
+    current.updated = now();
+    save();
+    // 現在のカードを処理済みにして次へ
+    setProgress(quizTotal - quizQueue.length - 1 + 1, quizTotal);
+    nextCard();
+  }
+
+  // ---- エクスポート/インポート/リセット ----
+  exportBtn.onclick = ()=>{
+    const blob = new Blob([JSON.stringify(store,null,2)], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'vocab_backup_'+ new Date().toISOString().slice(0,10) + '.json';
+    a.click();
+  };
+  importBtn.onclick = ()=> importFile.click();
+  importFile.onchange = (e)=>{
+    const file = e.target.files?.[0]; if(!file) return;
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      try{
+        const data = JSON.parse(reader.result);
+        if(!Array.isArray(data)) throw new Error('配列ではない');
+        // 簡易バリデーション
+        store = data.map(x=>({
+          id: x.id || uid(),
+          en: String(x.en||'').trim(),
+          ja: String(x.ja||'').trim(),
+          ex: x.ex? String(x.ex):'',
+          dir: (['en2ja','ja2en','mix'].includes(x.dir)? x.dir:'mix'),
+          box: Number(x.box)||1,
+          next: Number(x.next)|| now(),
+          created: Number(x.created)|| now(),
+          updated: Number(x.updated)|| now(),
+        })).filter(x=>x.en && x.ja);
+        save();
+        alert('読み込み完了');
+      }catch(err){ alert('インポート失敗: '+ err.message); }
+    };
+    reader.readAsText(file);
+  };
+  resetBtn.onclick = ()=>{
+    if(confirm('本当に全消去する？')){ localStorage.removeItem(KEY); store = seed(); save(); }
+  };
+
+  // ---- イベント ----
+  startBtn.onclick = startQuiz;
+  stopBtn.onclick = stopQuiz;
+  revealBtn.onclick = reveal;
+  gotItBtn.onclick = ()=> rate(true);
+  againBtn.onclick = ()=> rate(false);
+
+  // キー割り当て
+  window.addEventListener('keydown', (e)=>{
+    if(e.target && (e.target.tagName==='INPUT' || e.target.tagName==='TEXTAREA' || e.target.isContentEditable)) return;
+    const k = e.key.toLowerCase();
+    if(k==='j'){ reveal(); }
+    if(k==='k'){ rate(true); }
+    if(k==='f'){ rate(false); }
+  });
+
+  // 初期描画
+  renderList();
+
+  </script>
+</body>
+</html>
